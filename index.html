@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Heart with Proper K</title>
+  <style>
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    let W, H, cx, cy, scale;
+
+    function resize() {
+      const DPR = window.devicePixelRatio || 1;
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = W * DPR;
+      canvas.height = H * DPR;
+      canvas.style.width = W + "px";
+      canvas.style.height = H + "px";
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      cx = W / 2;
+      cy = H / 2;
+      scale = Math.min(W, H) / 42; 
+    }
+
+    window.addEventListener("resize", () => {
+      resize();
+      rebuild();
+    });
+    resize();
+
+    // Heart function
+    function heart(t) {
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y =
+        13 * Math.cos(t) -
+        5 * Math.cos(2 * t) -
+        2 * Math.cos(3 * t) -
+        Math.cos(4 * t);
+      return { x: x * scale, y: -y * scale };
+    }
+
+    let heartPts = [];
+    let kPts = [];
+
+    function buildHeartPoints() {
+      heartPts = [];
+      const N = 6000; 
+      for (let i = 0; i < N; i++) {
+        const t = (i / N) * Math.PI * 2;
+        const h = heart(t);
+        heartPts.push({ x: h.x, y: h.y });
+      }
+    }
+
+    // Build dense "K"
+    function textPoints(text, fontSize) {
+      const off = document.createElement("canvas");
+      const offCtx = off.getContext("2d");
+      off.width = W;
+      off.height = H;
+      offCtx.fillStyle = "#000";
+      offCtx.fillRect(0, 0, W, H);
+      offCtx.font = `bold ${fontSize}px Arial Black`;
+      offCtx.textAlign = "center";
+      offCtx.textBaseline = "middle";
+      offCtx.fillStyle = "#fff";
+      offCtx.fillText(text, W / 2, H / 2);
+
+      const imgData = offCtx.getImageData(0, 0, W, H).data;
+      const pts = [];
+      for (let y = 0; y < H; y += 1) {   // 🔹 more dense scan
+        for (let x = 0; x < W; x += 1) {
+          const idx = (y * W + x) * 4;
+          if (imgData[idx] > 200) {
+            pts.push({ x: x - cx, y: y - cy }); // relative to center
+          }
+        }
+      }
+      return pts;
+    }
+
+    function rebuild() {
+      buildHeartPoints();
+      kPts = textPoints("K", Math.min(W, H) / 2.2); 
+      particles.length = 0;
+
+      const TOTAL = 10000; 
+      const HEART_COUNT = Math.floor(TOTAL * 0.55); // 🔹 less heart, more K
+      const K_COUNT = TOTAL - HEART_COUNT;
+
+      for (let i = 0; i < HEART_COUNT; i++) {
+        particles.push(new Particle(heartPts, true));
+      }
+      for (let i = 0; i < K_COUNT; i++) {
+        particles.push(new Particle(kPts, false));
+      }
+    }
+
+    // Particle class
+    class Particle {
+      constructor(targetSet, rotate = false) {
+        this.targetSet = targetSet;
+        this.rotate = rotate;
+        this.reset();
+      }
+      reset() {
+        const p = this.targetSet[Math.floor(Math.random() * this.targetSet.length)];
+        this.baseTx = p.x;
+        this.baseTy = p.y;
+        this.tx = this.baseTx;
+        this.ty = this.baseTy;
+        const angle = Math.random() * Math.PI * 2;
+        const dist = Math.random() * 350 + 120;
+        this.x = cx + this.baseTx + Math.cos(angle) * dist;
+        this.y = cy + this.baseTy + Math.sin(angle) * dist;
+        this.size = Math.random() * 2 + 1.5;
+        this.alpha = 0;
+        this.fadeIn = true;
+        this.maxAlpha = Math.random() * 0.9 + 0.3;
+        this.speed = Math.random() * 0.08 + 0.05;
+      }
+      update(rotation) {
+        if (this.rotate) {
+          const cosR = Math.cos(rotation);
+          const sinR = Math.sin(rotation);
+          this.tx = cx + this.baseTx * cosR - this.baseTy * sinR;
+          this.ty = cy + this.baseTx * sinR + this.baseTy * cosR;
+        } else {
+          this.tx = cx + this.baseTx;
+          this.ty = cy + this.baseTy;
+        }
+
+        const dx = this.tx - this.x;
+        const dy = this.ty - this.y;
+        this.x += dx * this.speed;
+        this.y += dy * this.speed;
+
+        if (this.fadeIn) {
+          this.alpha += 0.04;
+          if (this.alpha >= this.maxAlpha) this.fadeIn = false;
+        } else {
+          this.alpha -= 0.007;
+          if (this.alpha <= 0) this.reset();
+        }
+      }
+      draw() {
+        ctx.save();
+        ctx.globalAlpha = this.alpha;
+        ctx.fillStyle = "rgba(255,0,0,1)";
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = "rgba(255,0,0,0.9)";
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    const particles = [];
+    let rotation = 0;
+
+    rebuild();
+
+    function animate() {
+      ctx.clearRect(0, 0, W, H);
+      rotation += 0.004; 
+      particles.forEach(p => {
+        p.update(rotation);
+        p.draw();
+      });
+      requestAnimationFrame(animate);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
